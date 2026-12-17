@@ -1,0 +1,18 @@
+# Build output
+target/
+
+# Secrets and logs
+.env
+*.log
+
+# OS / IDE
+.DS_Store
+.idea/
+*.iml
+.vscode/
+
+# Personal Claude Code settings (use .mcp.json for the shared server config)
+.claude/
+
+# Unrelated scratch file
+ImageDownloader.java

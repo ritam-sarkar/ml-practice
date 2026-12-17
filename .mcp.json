@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "indian-stocks": {
+      "type": "stdio",
+      "command": "java",
+      "args": ["-jar", "mcp-indian-stocks-java/target/mcp-indian-stocks.jar"]
+    }
+  }
+}
