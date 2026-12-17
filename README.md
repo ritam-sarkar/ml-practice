@@ -12,7 +12,9 @@ A Java (Maven) [MCP](https://modelcontextprotocol.io) server for Indian stock da
 | `search_stocks` | `query` | Search by company name or symbol (max 10 results) |
 | `get_market_indices` | none | NIFTY 50, BSE SENSEX, NIFTY IT |
 
-Supported symbols: `TCS.NS`, `INFY.NS`, `WIPRO.NS`, `RELIANCE.NS`, `HDFC.NS`, `LT.NS`, `MARUTI.NS`, `BAJAJFINSV.NS`. Symbols are case-sensitive.
+Supported symbols: `TCS.NS`, `INFY.NS`, `WIPRO.NS`, `RELIANCE.NS`, `HDFC.NS`, `LT.NS`, `MARUTI.NS`, `BAJAJFINSV.NS`.
+
+Lookups are **typo-tolerant**. `get_stock_price` and `search_stocks` accept company names, lower case, a missing `.NS`, and small misspellings (`relince`, `infosis`, `Maruthi Suzuki`). When a fuzzy match is used, the result includes `matchedFrom` with your original input. If the input is ambiguous, the tool returns a "did you mean" error instead of guessing.
 
 ## 1. Get the code and build it
 
@@ -154,7 +156,7 @@ java -jar mcp-indian-stocks-java/target/mcp-indian-stocks.jar --http
 | Client says the server failed to start | Check `java -version` is 21+ and the jar path is absolute and correct. Rebuild with `mvn package`. |
 | `java` is not found by the client | Use the full path to `java` (for example `C:\Program Files\Java\jdk-21\bin\java.exe`) as the command. |
 | Tools not listed | Restart the client after editing its config. |
-| `Stock symbol ... not found` | Use a supported symbol with its `.NS` suffix, in upper case. |
+| `Stock "..." not found` | The input is too far from any supported stock. Use one of the supported symbols listed above. |
 
 ## Source layout
 

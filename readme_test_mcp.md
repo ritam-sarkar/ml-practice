@@ -93,9 +93,12 @@ The card should show **Connected**, and the Protocol log on the right should sho
 | `get_stock_price` | `symbol` = `INFY.NS` | Infosys, price 1850.75, change -45.25 |
 | `get_stock_price` | `symbol` = `FOO.NS` | Error: `Stock symbol FOO.NS not found` |
 | `get_stock_price` | `symbol` blank | Error: `Symbol is required` |
-| `get_stock_price` | `symbol` = `infy.ns` | Error: not found (lookup is case-sensitive) |
+| `get_stock_price` | `symbol` = `infy.ns` | INFY.NS (case-insensitive, matched fuzzily) |
 | `search_stocks` | `query` = `tata` | TCS (Tata Consultancy Services) |
-| `search_stocks` | `query` = `.NS` | All 8 stocks (results are capped at 10) |
+| `get_stock_price` | `symbol` = `relince` | Typo tolerated: RELIANCE.NS, with `matchedFrom: "relince"` |
+| `get_stock_price` | `symbol` = `Maruthi Suzuki` | MARUTI.NS |
+| `search_stocks` | `query` = `relince` | Reliance Industries |
+| `search_stocks` | `query` = `zzzz` | Empty list |
 | `get_market_indices` | none | NIFTY50, SENSEX, NIFTY_IT |
 
 Example response for `get_stock_price` with `INFY.NS`:
