@@ -2,7 +2,7 @@
 
 A Java (Maven) [MCP](https://modelcontextprotocol.io) server for Indian stock data. It speaks **stdio** by default, so any MCP client (Claude, Codex, GitHub Copilot, ...) can launch it. An optional HTTP+SSE mode is available for debugging.
 
-> Data is hardcoded (see `StockService.java`), not live. It is a demo/starter server.
+> Data is **live**, fetched from Yahoo Finance's public endpoints (no API key). Quotes can be delayed and the endpoints are unofficial, so they may change or rate-limit. The server needs internet access. Not investment advice.
 
 ## Tools
 
@@ -12,9 +12,9 @@ A Java (Maven) [MCP](https://modelcontextprotocol.io) server for Indian stock da
 | `search_stocks` | `query` | Search by company name or symbol (max 10 results) |
 | `get_market_indices` | none | NIFTY 50, BSE SENSEX, NIFTY IT |
 
-Supported symbols: `TCS.NS`, `INFY.NS`, `WIPRO.NS`, `RELIANCE.NS`, `HDFC.NS`, `LT.NS`, `MARUTI.NS`, `BAJAJFINSV.NS`.
+Any stock listed on **NSE or BSE** works. There is no fixed list.
 
-Lookups are **typo-tolerant**. `get_stock_price` and `search_stocks` accept company names, lower case, a missing `.NS`, and small misspellings (`relince`, `infosis`, `Maruthi Suzuki`). When a fuzzy match is used, the result includes `matchedFrom` with your original input. If the input is ambiguous, the tool returns a "did you mean" error instead of guessing.
+Input can be a bare symbol (`TCS`, `ITC`), a full symbol (`INFY.NS`, `ITC.BO`), or a company name (`Tata Consultancy`). Lookups are **typo-tolerant**: `relince` finds Reliance and `infosis` finds Infosys. NSE is preferred over BSE. When the input was not an exact symbol, the result includes `matchedFrom` (your input) and up to 3 `alternatives`, so you can see what else it could have meant.
 
 ## 1. Get the code and build it
 
@@ -156,10 +156,11 @@ java -jar mcp-indian-stocks-java/target/mcp-indian-stocks.jar --http
 | Client says the server failed to start | Check `java -version` is 21+ and the jar path is absolute and correct. Rebuild with `mvn package`. |
 | `java` is not found by the client | Use the full path to `java` (for example `C:\Program Files\Java\jdk-21\bin\java.exe`) as the command. |
 | Tools not listed | Restart the client after editing its config. |
-| `Stock "..." not found` | The input is too far from any supported stock. Use one of the supported symbols listed above. |
+| `No Indian (NSE/BSE) stock found` | The input is too far from any listed company. Try the company name or the NSE symbol. |
+| `Could not reach Yahoo Finance` | Check your internet connection or proxy. |
+| `Yahoo Finance rate limit reached` | Wait a minute and retry. |
 
 ## Source layout
 
 - `mcp-indian-stocks-java/src/main/java/com/example/mcpstocks/Main.java`: transport selection (stdio or HTTP+SSE), tool definitions and handlers
-- `.../StockService.java`: stock and index data
-- `.../Stock.java`: stock record
+- `.../StockService.java`: live Yahoo Finance lookups and fuzzy symbol resolution

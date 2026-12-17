@@ -1,12 +1,12 @@
 # Usage Examples
 
-Once the server is registered in your MCP client (see [README.md](README.md)), try these prompts. The server has three tools and its data is hardcoded, so prices are sample values.
+Once the server is registered in your MCP client (see [README.md](README.md)), try these prompts. The server has three tools and fetches live NSE/BSE data from Yahoo Finance.
 
 ## get_stock_price
 
-> What's the current price of INFY.NS?
+> What is the current price of ITC?
 
-The assistant calls `get_stock_price` with `symbol = "INFY.NS"` and returns price, change, high, low, volume and exchange.
+The assistant calls `get_stock_price` with `symbol = "ITC"` and returns price, change, high, low, volume and exchange.
 
 ## search_stocks
 
@@ -28,6 +28,5 @@ The assistant calls `get_stock_price` three times and compares `changePercent`.
 
 ## Tips
 
-- Use the full symbol with `.NS` in upper case (`TCS.NS`, not `tcs`).
-- Supported symbols: `TCS.NS`, `INFY.NS`, `WIPRO.NS`, `RELIANCE.NS`, `HDFC.NS`, `LT.NS`, `MARUTI.NS`, `BAJAJFINSV.NS`.
+- Any NSE/BSE stock works: use a symbol (`ITC`, `TCS`, `INFY.NS`) or a company name. Small typos are tolerated.
 - The server returns data only. It gives no news, fundamentals or investment advice.

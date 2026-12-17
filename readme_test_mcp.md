@@ -90,36 +90,44 @@ The card should show **Connected**, and the Protocol log on the right should sho
 
 | Tool | Input | Expected result |
 |---|---|---|
-| `get_stock_price` | `symbol` = `INFY.NS` | Infosys, price 1850.75, change -45.25 |
-| `get_stock_price` | `symbol` = `FOO.NS` | Error: `Stock symbol FOO.NS not found` |
-| `get_stock_price` | `symbol` blank | Error: `Symbol is required` |
-| `get_stock_price` | `symbol` = `infy.ns` | INFY.NS (case-insensitive, matched fuzzily) |
-| `search_stocks` | `query` = `tata` | TCS (Tata Consultancy Services) |
+| `get_stock_price` | `symbol` = `TCS` | Live TCS.NS quote |
+| `get_stock_price` | `symbol` = `ITC` | Live ITC.NS quote (ITC Limited) |
+| `get_stock_price` | `symbol` = `INFY.NS` | Live Infosys quote |
 | `get_stock_price` | `symbol` = `relince` | Typo tolerated: RELIANCE.NS, with `matchedFrom: "relince"` |
-| `get_stock_price` | `symbol` = `Maruthi Suzuki` | MARUTI.NS |
-| `search_stocks` | `query` = `relince` | Reliance Industries |
-| `search_stocks` | `query` = `zzzz` | Empty list |
-| `get_market_indices` | none | NIFTY50, SENSEX, NIFTY_IT |
+| `get_stock_price` | `symbol` = `infosis` | INFY.NS |
+| `get_stock_price` | `symbol` = `Tata Consultancy` | TCS.NS |
+| `get_stock_price` | `symbol` = `zzzzqq` | Error: `No Indian (NSE/BSE) stock found for "zzzzqq"` |
+| `get_stock_price` | `symbol` blank | Error: `Symbol is required` |
+| `search_stocks` | `query` = `hdfc` | HDFC Bank, HDFC Life, HDFC AMC, ... (NSE listings) |
+| `search_stocks` | `query` = `relince` | Reliance Industries and related listings |
+| `get_market_indices` | none | NIFTY50, SENSEX, NIFTY_IT with live values |
 
-Example response for `get_stock_price` with `INFY.NS`:
+Values change with the market. Check that the numbers are plausible, for example by comparing with a finance site.
+
+Example response shape for `get_stock_price` with `ITC`:
 
 ```json
 {
-  "symbol": "INFY.NS",
-  "name": "Infosys",
-  "price": 1850.75,
-  "change": -45.25,
-  "changePercent": -2.39,
-  "high": 1920.0,
-  "low": 1848.0,
-  "volume": 1800000,
+  "symbol": "ITC.NS",
+  "name": "ITC Limited",
+  "price": 304.4,
+  "change": 5.7,
+  "changePercent": 1.91,
+  "high": 304.4,
+  "low": 292.2,
+  "volume": 22285696,
   "exchange": "NSE",
-  "timestamp": "2026-12-17T11:11:31Z",
-  "source": "Indian Stock Database"
+  "currency": "INR",
+  "timestamp": "2026-12-17T10:09:34Z",
+  "source": "Yahoo Finance (may be delayed)"
 }
 ```
 
-Supported symbols: `TCS.NS`, `INFY.NS`, `WIPRO.NS`, `RELIANCE.NS`, `HDFC.NS`, `LT.NS`, `MARUTI.NS`, `BAJAJFINSV.NS`. The data is hardcoded, not live.
+  "source": "Yahoo Finance (may be delayed)"
+}
+```
+
+Any NSE/BSE stock works. Data is live from Yahoo Finance, so prices change and the machine needs internet access.
 
 ## Troubleshooting
 

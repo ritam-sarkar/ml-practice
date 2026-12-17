@@ -1,96 +1,289 @@
 package com.example.mcpstocks;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
-/** Static (mock) Indian stock data. Replace with a live data source for real quotes. */
+/**
+ * Live Indian stock data from Yahoo Finance's public (unofficial, key-less) endpoints.
+ * Any NSE/BSE equity can be looked up by symbol or company name; typos are tolerated.
+ */
 public class StockService {
 
-    private static final Map<String, Stock> STOCKS = new LinkedHashMap<>();
+    private static final String BASE = "https://query1.finance.yahoo.com";
+    private static final ObjectMapper JSON = new ObjectMapper();
 
-    static {
-        add(new Stock("TCS.NS", "Tata Consultancy Services", 2572.50, -66.25, -2.51, "NSE", 2630, 2570, 2_500_000));
-        add(new Stock("INFY.NS", "Infosys", 1850.75, -45.25, -2.39, "NSE", 1920, 1848, 1_800_000));
-        add(new Stock("WIPRO.NS", "Wipro", 575.40, -15.60, -2.64, "NSE", 595, 573, 3_200_000));
-        add(new Stock("RELIANCE.NS", "Reliance Industries", 1275.80, 25.80, 2.07, "NSE", 1290, 1255, 2_100_000));
-        add(new Stock("HDFC.NS", "HDFC Bank", 1650.50, -32.50, -1.93, "NSE", 1690, 1648, 2_800_000));
-        add(new Stock("LT.NS", "Larsen & Toubro", 3250.75, 55.25, 1.73, "NSE", 3280, 3200, 950_000));
-        add(new Stock("MARUTI.NS", "Maruti Suzuki", 8420.50, -180.50, -2.10, "NSE", 8650, 8400, 320_000));
-        add(new Stock("BAJAJFINSV.NS", "Bajaj Finserv", 1950.25, -48.75, -2.44, "NSE", 2010, 1945, 650_000));
+    /** Created on first use, so a networking problem fails one call instead of the whole server. */
+    private static final class Http {
+        static final HttpClient CLIENT = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .build();
     }
 
-    private static void add(Stock s) {
-        STOCKS.put(s.symbol(), s);
-    }
+    /** A resolved Indian equity listing. */
+    private record Listing(String symbol, String name, String exchange) {}
 
+    // ---- Tools ------------------------------------------------------------
+
+    /** Live quote for a symbol or company name, e.g. "TCS", "itc", "relince", "Tata Consultancy". */
     public Map<String, Object> getStockPrice(String input) {
-        Stock s = STOCKS.get(input.trim());
-        boolean fuzzy = false;
-        if (s == null) {
-            List<Match> ranked = rank(input);
-            if (ranked.isEmpty()) {
-                throw new IllegalArgumentException("Stock \"" + input + "\" not found. Supported symbols: "
-                        + String.join(", ", STOCKS.keySet()));
-            }
-            // Accept the best match only if it clearly beats the runner-up.
-            if (ranked.size() > 1 && ranked.get(0).score() - ranked.get(1).score() < 0.1) {
-                throw new IllegalArgumentException("\"" + input + "\" is ambiguous. Did you mean: "
-                        + ranked.stream().limit(3).map(r -> r.stock().symbol()).toList() + "?");
-            }
-            s = ranked.get(0).stock();
-            fuzzy = true;
-        }
-        Map<String, Object> m = new LinkedHashMap<>();
-        if (fuzzy) {
-            m.put("matchedFrom", input);
-        }
-        m.put("symbol", s.symbol());
-        m.put("name", s.name());
-        m.put("price", s.price());
-        m.put("change", s.change());
-        m.put("changePercent", s.changePercent());
-        m.put("high", s.high());
-        m.put("low", s.low());
-        m.put("volume", s.volume());
-        m.put("exchange", s.exchange());
-        m.put("timestamp", Instant.now().toString());
-        m.put("source", "Indian Stock Database");
-        return m;
-    }
+        String q = input.trim();
 
-    /** Typo-tolerant search by company name or symbol, best matches first (max 10). */
-    public List<Stock> searchStocks(String query) {
-        return rank(query).stream().limit(10).map(Match::stock).toList();
-    }
-
-    // ---- Fuzzy matching ---------------------------------------------------
-
-    private record Match(Stock stock, double score) {}
-
-    /** Stocks matching the query, exactly, by substring, or within a small edit distance; best first. */
-    private static List<Match> rank(String query) {
-        String q = normalize(query);
-        if (q.isEmpty()) {
-            return List.of();
-        }
-        List<Match> out = new ArrayList<>();
-        for (Stock s : STOCKS.values()) {
-            double score = score(q, s);
-            if (score > 0) {
-                out.add(new Match(s, score));
+        // 1. Direct symbol hit (TCS -> TCS.NS, INFY.NS, ITC.BO).
+        for (String sym : directSymbols(q)) {
+            Map<String, Object> quote = fetchQuote(sym);
+            if (quote != null) {
+                return quote;
             }
         }
-        out.sort((a, b) -> Double.compare(b.score(), a.score()));
+
+        // 2. Search by name and tolerate typos.
+        List<Listing> ranked = fuzzySearch(q);
+        if (ranked.isEmpty()) {
+            throw new IllegalArgumentException("No Indian (NSE/BSE) stock found for \"" + input
+                    + "\". Try the company name or the NSE symbol, e.g. TCS, INFY, ITC.");
+        }
+        Listing best = ranked.get(0);
+        Map<String, Object> quote = fetchQuote(best.symbol());
+        if (quote == null) {
+            throw new IllegalStateException("Found " + best.symbol() + " but Yahoo Finance returned no quote for it");
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("matchedFrom", input);
+        out.putAll(quote);
+        if (ranked.size() > 1) {
+            out.put("alternatives", ranked.stream().skip(1).limit(3)
+                    .map(l -> l.symbol() + " (" + l.name() + ")").toList());
+        }
         return out;
     }
 
-    private static double score(String q, Stock s) {
-        String base = normalize(s.symbol());
-        String name = normalize(s.name());
+    /** Typo-tolerant search by company name or symbol, best matches first (max 10). */
+    public List<Map<String, Object>> searchStocks(String query) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Listing l : fuzzySearch(query.trim())) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("symbol", l.symbol());
+            m.put("name", l.name());
+            m.put("exchange", l.exchange());
+            out.add(m);
+            if (out.size() == 10) {
+                break;
+            }
+        }
+        return out;
+    }
+
+    public List<Map<String, Object>> getMarketIndices() {
+        String[][] indices = {{"NIFTY50", "^NSEI"}, {"SENSEX", "^BSESN"}, {"NIFTY_IT", "^CNXIT"}};
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (String[] idx : indices) {
+            Map<String, Object> q = fetchQuote(idx[1]);
+            if (q == null) {
+                continue;
+            }
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("symbol", idx[0]);
+            m.put("name", q.get("name"));
+            m.put("value", q.get("price"));
+            m.put("change", q.get("change"));
+            m.put("changePercent", q.get("changePercent"));
+            m.put("timestamp", q.get("timestamp"));
+            out.add(m);
+        }
+        if (out.isEmpty()) {
+            throw new IllegalStateException("Could not fetch market indices from Yahoo Finance");
+        }
+        return out;
+    }
+
+    // ---- Yahoo Finance calls ----------------------------------------------
+
+    /** Symbols to try directly: the input as given, or with .NS then .BO appended. */
+    private static List<String> directSymbols(String q) {
+        String s = q.trim().toUpperCase(Locale.ROOT).replace(' ', '-');
+        if (!s.matches("[A-Z0-9&_-]{1,20}(\\.(NS|BO))?")) {
+            return List.of();
+        }
+        return s.contains(".") ? List.of(s) : List.of(s + ".NS", s + ".BO");
+    }
+
+    /** Quote from the chart endpoint, or null when the symbol does not exist. */
+    private static Map<String, Object> fetchQuote(String symbol) {
+        JsonNode root = get(BASE + "/v8/finance/chart/" + enc(symbol) + "?range=5d&interval=1d", true);
+        if (root == null) {
+            return null;
+        }
+        JsonNode result = root.path("chart").path("result");
+        if (!result.isArray() || result.isEmpty()) {
+            return null;
+        }
+        JsonNode r = result.get(0);
+        JsonNode meta = r.path("meta");
+        if (!meta.hasNonNull("regularMarketPrice")) {
+            return null;
+        }
+        double price = meta.get("regularMarketPrice").asDouble();
+
+        // Previous close = the close before the latest daily bar.
+        List<Double> closes = new ArrayList<>();
+        for (JsonNode c : r.path("indicators").path("quote").path(0).path("close")) {
+            if (!c.isNull()) {
+                closes.add(c.asDouble());
+            }
+        }
+        double prev = closes.size() >= 2 ? closes.get(closes.size() - 2)
+                : meta.path("chartPreviousClose").asDouble(price);
+        double change = round(price - prev);
+        double changePct = prev == 0 ? 0 : round((price - prev) / prev * 100);
+
+        String name = meta.hasNonNull("longName") ? meta.get("longName").asText()
+                : meta.path("shortName").asText(symbol);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("symbol", meta.path("symbol").asText(symbol));
+        m.put("name", name);
+        m.put("price", price);
+        m.put("change", change);
+        m.put("changePercent", changePct);
+        m.put("high", meta.path("regularMarketDayHigh").asDouble(price));
+        m.put("low", meta.path("regularMarketDayLow").asDouble(price));
+        m.put("volume", meta.path("regularMarketVolume").asLong(0));
+        m.put("exchange", meta.path("fullExchangeName").asText(meta.path("exchangeName").asText("")));
+        m.put("currency", meta.path("currency").asText("INR"));
+        m.put("timestamp", Instant.ofEpochSecond(meta.path("regularMarketTime").asLong(Instant.now().getEpochSecond())).toString());
+        m.put("source", "Yahoo Finance (may be delayed)");
+        return m;
+    }
+
+    /** Indian equities matching a text query, in Yahoo's relevance order (NSE preferred over BSE). */
+    private static List<Listing> searchListings(String text) {
+        JsonNode root = get(BASE + "/v1/finance/search?quotesCount=10&newsCount=0&listsCount=0&q=" + enc(text), false);
+        List<Listing> nse = new ArrayList<>();
+        List<Listing> bse = new ArrayList<>();
+        if (root != null) {
+            for (JsonNode q : root.path("quotes")) {
+                String sym = q.path("symbol").asText("");
+                if (!"EQUITY".equals(q.path("quoteType").asText())) {
+                    continue;
+                }
+                String name = q.hasNonNull("longname") ? q.get("longname").asText() : q.path("shortname").asText(sym);
+                if (sym.endsWith(".NS")) {
+                    nse.add(new Listing(sym, name, "NSE"));
+                } else if (sym.endsWith(".BO")) {
+                    bse.add(new Listing(sym, name, "BSE"));
+                }
+            }
+        }
+        // Keep a BSE listing only if the company has no NSE listing.
+        Set<String> nseBases = new LinkedHashSet<>();
+        nse.forEach(l -> nseBases.add(base(l.symbol())));
+        List<Listing> out = new ArrayList<>(nse);
+        for (Listing l : bse) {
+            if (!nseBases.contains(base(l.symbol()))) {
+                out.add(l);
+            }
+        }
+        return out;
+    }
+
+    /** GET and parse JSON. Returns null on 404 (and on other errors when lenient). */
+    private static JsonNode get(String url, boolean lenient) {
+        HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(15))
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+                .header("Accept", "application/json")
+                .GET().build();
+        try {
+            HttpResponse<String> resp = Http.CLIENT.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            int status = resp.statusCode();
+            if (status == 404 || (lenient && status == 400)) {
+                return null;
+            }
+            if (status == 429) {
+                throw new IllegalStateException("Yahoo Finance rate limit reached; try again in a minute");
+            }
+            if (status != 200) {
+                throw new IllegalStateException("Yahoo Finance returned HTTP " + status);
+            }
+            return JSON.readTree(resp.body());
+        } catch (IOException | LinkageError | java.io.UncheckedIOException e) {
+            throw new IllegalStateException("Could not reach Yahoo Finance: " + e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while contacting Yahoo Finance");
+        }
+    }
+
+    // ---- Fuzzy resolution -------------------------------------------------
+
+    /**
+     * Resolves free text to Indian listings, tolerating typos. Yahoo's search is not typo-tolerant,
+     * so on no hits we retry with shorter prefixes and single-letter deletions, then rank every
+     * candidate by edit distance to the original text.
+     */
+    private static List<Listing> fuzzySearch(String text) {
+        String q = normalize(text);
+        if (q.isEmpty()) {
+            return List.of();
+        }
+        List<Listing> found = List.of();
+        for (String variant : searchVariants(text.trim(), q)) {
+            found = searchListings(variant);
+            if (!found.isEmpty()) {
+                break;
+            }
+        }
+        List<Scored> scored = new ArrayList<>();
+        for (Listing l : found) {
+            double s = score(q, l);
+            if (s > 0) {
+                scored.add(new Scored(l, s));
+            }
+        }
+        scored.sort((a, b) -> Double.compare(b.score(), a.score())); // stable: keeps Yahoo order on ties
+        return scored.stream().map(Scored::listing).toList();
+    }
+
+    private record Scored(Listing listing, double score) {}
+
+    private static List<String> searchVariants(String raw, String q) {
+        Set<String> v = new LinkedHashSet<>();
+        v.add(raw);
+        if (q.contains(" ")) {
+            v.add(q.substring(0, q.indexOf(' ')));
+        }
+        for (int len = q.length() - 1; len >= 3; len--) {
+            v.add(q.substring(0, len));
+        }
+        if (q.length() <= 12) {
+            for (int i = 0; i < q.length(); i++) {
+                v.add(q.substring(0, i) + q.substring(i + 1));
+            }
+        }
+        v.remove("");
+        return new ArrayList<>(v);
+    }
+
+    private static double score(String q, Listing l) {
+        String base = normalize(base(l.symbol()));
+        String name = normalize(l.name());
         if (q.equals(base) || q.equals(name)) {
             return 2.0;
         }
@@ -102,8 +295,8 @@ public class StockService {
                 candidates.add(token);
             }
         }
-        double best = 0;
         int allowed = q.length() <= 2 ? 0 : q.length() <= 5 ? 1 : q.length() <= 8 ? 2 : 3;
+        double best = 0;
         for (String c : candidates) {
             if (c.contains(q)) {
                 best = Math.max(best, 1.0);
@@ -117,7 +310,12 @@ public class StockService {
         return best;
     }
 
-    /** Lower-case, drop the ".NS" suffix and punctuation, collapse spaces. */
+    private static String base(String symbol) {
+        int dot = symbol.lastIndexOf('.');
+        return dot > 0 ? symbol.substring(0, dot) : symbol;
+    }
+
+    /** Lower-case, drop the ".NS"/".BO" suffix and punctuation, collapse spaces. */
     private static String normalize(String s) {
         String t = s.toLowerCase(Locale.ROOT).trim();
         if (t.endsWith(".ns") || t.endsWith(".bo")) {
@@ -143,24 +341,11 @@ public class StockService {
         return d[a.length()][b.length()];
     }
 
-    public List<Map<String, Object>> getMarketIndices() {
-        String now = Instant.now().toString();
-        List<Map<String, Object>> out = new ArrayList<>();
-        out.add(index("NIFTY50", "NIFTY 50", 23150.50, 125.30, 0.54, now));
-        out.add(index("SENSEX", "BSE SENSEX", 76450.20, 320.10, 0.42, now));
-        out.add(index("NIFTY_IT", "NIFTY IT", 32850.75, -250.25, -0.75, now));
-        return out;
+    private static String enc(String s) {
+        return URLEncoder.encode(s, StandardCharsets.UTF_8);
     }
 
-    private static Map<String, Object> index(String symbol, String name, double value,
-                                             double change, double changePercent, String ts) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("symbol", symbol);
-        m.put("name", name);
-        m.put("value", value);
-        m.put("change", change);
-        m.put("changePercent", changePercent);
-        m.put("timestamp", ts);
-        return m;
+    private static double round(double v) {
+        return Math.round(v * 100.0) / 100.0;
     }
 }

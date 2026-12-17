@@ -111,14 +111,14 @@ public class Main {
                   "properties": {
                     "symbol": {
                       "type": "string",
-                      "description": "Stock symbol or company name; small typos are tolerated (TCS.NS, INFY.NS, WIPRO.NS, RELIANCE.NS, HDFC.NS, LT.NS, MARUTI.NS, BAJAJFINSV.NS)"
+                      "description": "NSE/BSE stock symbol or company name, e.g. TCS, ITC, INFY.NS, Reliance. Small typos are tolerated."
                     }
                   },
                   "required": ["symbol"]
                 }
                 """;
         return tool("get_stock_price",
-                "Get current stock price for an Indian stock (e.g., TCS.NS, INFY.NS, RELIANCE.NS). Tolerates typos and company names, e.g. \"relince\" resolves to RELIANCE.NS",
+                "Get the live price for any NSE/BSE-listed Indian stock by symbol or company name (e.g. TCS, ITC, Reliance). Tolerates typos, e.g. \"relince\" resolves to RELIANCE.NS",
                 schema,
                 args -> SERVICE.getStockPrice(require(args, "symbol", "Symbol")));
     }
@@ -137,7 +137,7 @@ public class Main {
                 }
                 """;
         return tool("search_stocks",
-                "Search for Indian stocks by name or symbol. Typo-tolerant (fuzzy), best matches first",
+                "Search NSE/BSE-listed Indian stocks by company name or symbol. Typo-tolerant (fuzzy), best matches first",
                 schema,
                 args -> SERVICE.searchStocks(require(args, "query", "Query")));
     }
